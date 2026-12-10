@@ -255,6 +255,38 @@ export interface FoodMemoryItem {
   resolvedDescription: string;
 }
 
+const coffeeAnalysisRule = 'לקפה ללא תיאור תוספות יש להתייחס כקפה נקי. אין להוסיף חלב, סוכר או תוספות שלא צוינו. אם קיימת הגדרת קפה אישית תואמת, השתמש בה כל עוד אין פירוט מפורש שסותר אותה.';
+
+function estimatePlainCoffee(text: string, foodMemories?: FoodMemoryItem[]): AnalysisSuccessResult | null {
+  const normalized = text.trim().replace(/[.!?。，]+$/, '').trim();
+  const plainDrinks = ['קפה', 'קפה שחור', 'קפה נקי', 'אספרסו', 'אמריקנו'];
+  if (!plainDrinks.includes(normalized) || foodMemories?.some((memory) => memory.triggerName.trim() === normalized)) {
+    return null;
+  }
+
+  return {
+    status: 'saved',
+    confidence: 'medium',
+    calories: 2,
+    proteinG: 0.3,
+    carbsG: 0,
+    fatG: 0,
+    fiberG: 0,
+    components: [{
+      name: normalized === 'קפה' ? 'קפה ללא תוספות' : normalized,
+      quantityValue: 1,
+      quantityUnit: 'כוס',
+      calories: 2,
+      proteinG: 0.3,
+      carbsG: 0,
+      fatG: 0,
+      fiberG: 0,
+      confidence: 'medium',
+      isEstimated: true,
+    }],
+  };
+}
+
 export async function analyzeFoodTextWithGemini(
   text: string,
   foodMemories?: FoodMemoryItem[]
@@ -266,6 +298,9 @@ export async function analyzeFoodTextWithGemini(
       clarificationQuestion: 'מה אכלת או שתית? אפשר לתאר בפירוט או בקצרה.',
     };
   }
+
+  const plainCoffee = estimatePlainCoffee(trimmed, foodMemories);
+  if (plainCoffee) return plainCoffee;
 
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -298,7 +333,7 @@ ${memoryInstructions}
 הנחיות:
 1. זהה כל פריט מזון, כמות ויחידה. אם המשתמש הזכיר מילת מפתח מהגדרות המזון האישיות שלו לעיל, השתמש בתיאור המותאם אישית שלו.
 2. חשב ערכים תזונתיים מדויקים: קלוריות (קק״ל), חלבון (גרם), פחמימות (גרם), שומן (גרם), סיבים (גרם) לפי מאגרי תזונה מוכרים (USDA, משרד הבריאות הישראלי).
-3. אם הכמות לא צוינה במפורש, השתמש במנת הגשה ישראלית סטנדרטית וסמן isEstimated = true.
+3. אם הכמות לא צוינה במפורש, השתמש במנת הגשה ישראלית סטנדרטית וסמן isEstimated = true. ${coffeeAnalysisRule}
 4. שמות הפריטים והיחידות חייבים להיות בעברית טבעית ותקנית.
 5. אם הטקסט אינו קשור למזון (למשל ברכות, שיחת חולין, או ג'יבריש), קבע isFood = false ונסח שאלה קצרה בעברית ב-clarificationQuestion.`,
             },
@@ -369,7 +404,7 @@ export async function analyzeFoodAudioWithGemini(
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return fallbackHeuristicParser('כריך חזה עוף עם סלט ירקות וטחינה', foodMemories);
+    return { status: 'needs_clarification', clarificationQuestion: 'ניתוח הקלטות אינו זמין כרגע. אפשר לתאר את הארוחה בטקסט.' };
   }
 
   try {
@@ -388,7 +423,7 @@ ${foodMemories.map((m) => `- כשנאמר "${m.triggerName}", הכוונה הי�
 2. אם ההקלטה שקטה, לא מובנת, או אינה קשורה לאוכל, קבע isFood = false ורשום שאלה קצרה ב-clarificationQuestion.
 3. זהה את כל פריטי המזון, הכמויות, היחידות וחשב ערכים תזונתיים מדויקים (קלוריות, חלבון, פחמימות, שומן, סיבים).
 ${memoryInstructions}
-4. אם לא נאמרה כמות, השתמש בהערכה ישראלית סטנדרטית וסמן isEstimated = true.`;
+4. אם לא נאמרה כמות, השתמש בהערכה ישראלית סטנדרטית וסמן isEstimated = true. ${coffeeAnalysisRule}`;
 
     const cleanMime = mimeType ? mimeType.split(';')[0] : 'audio/webm';
 
@@ -416,6 +451,12 @@ ${memoryInstructions}
     });
 
     const parsedJson = cleanAndParseJson(response.text);
+
+    const transcription = parsedJson?.transcription;
+    if (typeof transcription === 'string') {
+      const plainCoffee = estimatePlainCoffee(transcription, foodMemories);
+      if (plainCoffee) return { ...plainCoffee, transcribedText: transcription };
+    }
 
     if (!parsedJson || !parsedJson.isFood || !parsedJson.components || parsedJson.components.length === 0) {
       return {
@@ -477,7 +518,7 @@ export async function analyzeFoodImageWithGemini(
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return fallbackHeuristicParser('צלחת עוף ואורז עם סלט ירקות', foodMemories);
+    return { status: 'needs_clarification', clarificationQuestion: 'ניתוח תמונות אינו זמין כרגע. אפשר לתאר את הארוחה בטקסט.' };
   }
 
   try {
@@ -782,7 +823,7 @@ function fallbackHeuristicParser(
     'בננה': { cal: 105, p: 1.3, c: 27, f: 0.3, fib: 3, unit: 'יחידה' },
     'יוגורט': { cal: 120, p: 10, c: 8, f: 3, fib: 0, unit: 'גביע' },
     'ביו': { cal: 110, p: 9, c: 7, f: 3, fib: 0, unit: 'גביע ביו' },
-    'קפה': { cal: 35, p: 1.5, c: 3, f: 1.5, fib: 0, unit: 'כוס' },
+    'קפה': { cal: 2, p: 0.3, c: 0, f: 0, fib: 0, unit: 'כוס' },
     'שניצל': { cal: 280, p: 24, c: 18, f: 12, fib: 1, unit: 'יחידה' },
     'שוקולד': { cal: 150, p: 2, c: 17, f: 9, fib: 1, unit: '4 קוביות' },
     'פיצה': { cal: 290, p: 12, c: 32, f: 11, fib: 2, unit: 'משולש' },

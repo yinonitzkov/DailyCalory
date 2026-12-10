@@ -12,7 +12,7 @@ export function getLocalDateString(d: Date = new Date()): string {
 
 export function parseDateSafe(dateInput: string | Date): Date {
   if (dateInput instanceof Date) return dateInput;
-  const parsed = new Date(dateInput);
+  const parsed = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dateInput) ? dateInput + 'T12:00:00' : dateInput);
   return isNaN(parsed.getTime()) ? new Date() : parsed;
 }
 

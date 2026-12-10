@@ -98,7 +98,7 @@ export const FoodMemorySection: React.FC = () => {
         </span>
         <button
           type="button"
-          onClick={() => handleStartAdd('קפה', 'קפה עם 60 מ״ל חלב 3%')}
+          onClick={() => handleStartAdd('קפה', '')}
           className="shrink-0 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors"
         >
           ☕ קפה קבוע

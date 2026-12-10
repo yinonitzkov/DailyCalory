@@ -1,3 +1,5 @@
+import { withoutLegacyCoffeeExample } from '../utils/foodMemories';
+import { calorieTargetForDate } from '../utils/calorieHistory';
 import React, {
   createContext,
   useContext,
@@ -51,7 +53,6 @@ interface AppContextType {
   selectedDateSummary: DailySummary;
   selectedDateReports: FoodReport[];
   selectedDateWaterMl: number;
-  weeklyHistory: { date: string; dayLabel: string; calories: number; target: number }[];
   latestWeight: { current: number; previous?: number; diff?: number; date?: string };
   // Storage & Cloud features
   storageType: 'local' | 'neon';
@@ -125,14 +126,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       foodReports: [],
       weightEntries: [],
       foodMemories: [],
-      waterEntries: { [getLocalDateString(new Date())]: 1250 },
+      waterEntries: {},
     };
   }, [repository]);
 
   const [userProfile, setUserProfile] = useState<UserProfile | null>(() => initialSnapshot.userProfile);
   const [foodReports, setFoodReports] = useState<FoodReport[]>(() => initialSnapshot.foodReports);
   const [weightEntries, setWeightEntries] = useState<WeightEntry[]>(() => initialSnapshot.weightEntries);
-  const [foodMemories, setFoodMemories] = useState<UserFoodMemory[]>(() => initialSnapshot.foodMemories);
+  const [foodMemories, setFoodMemories] = useState<UserFoodMemory[]>(() => withoutLegacyCoffeeExample(initialSnapshot.foodMemories));
   const [waterEntries, setWaterEntries] = useState<Record<string, number>>(() => initialSnapshot.waterEntries);
 
   // 1. Listen for Supabase Auth State Changes
@@ -183,7 +184,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       setFoodReports(reports || []);
       setWeightEntries(weights || []);
-      setFoodMemories(memories || []);
+      setFoodMemories(withoutLegacyCoffeeExample(memories || []));
       setWaterEntries(water || {});
     } catch (err: any) {
       console.warn('[AppContext] Refresh data error (switching/fallback):', err);
@@ -381,7 +382,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (data.userProfile) setUserProfile(data.userProfile);
       if (Array.isArray(data.foodReports)) setFoodReports(data.foodReports);
       if (Array.isArray(data.weightEntries)) setWeightEntries(data.weightEntries);
-      if (Array.isArray(data.foodMemories)) setFoodMemories(data.foodMemories);
+      if (Array.isArray(data.foodMemories)) setFoodMemories(withoutLegacyCoffeeExample(data.foodMemories));
       if (data.waterEntries) setWaterEntries(data.waterEntries);
 
       repository.importAllData(data);
@@ -415,7 +416,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       totalCarbsG: Math.round(totals.carbs * 10) / 10,
       totalFatG: Math.round(totals.fat * 10) / 10,
       totalFiberG: Math.round(totals.fiber * 10) / 10,
-      targetCalories: userProfile?.calorieTargetKcal || 2000,
+      targetCalories: calorieTargetForDate(dateStr, userProfile?.calorieTargetKcal || 2000),
       targetProteinG: userProfile?.proteinTargetG || 120,
       targetCarbsG: userProfile?.carbTargetG || 186,
       targetFatG: userProfile?.fatTargetG || 55,
@@ -424,7 +425,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
-  const todayStr = useMemo(() => getLocalDateString(new Date()), []);
+  const todayStr = getLocalDateString();
   const todaySummary = useMemo(() => calculateDailySummary(todayStr), [todayStr, foodReports, userProfile]);
   const selectedDateSummary = useMemo(() => calculateDailySummary(selectedDate), [selectedDate, foodReports, userProfile]);
 
@@ -434,28 +435,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime());
   }, [foodReports, selectedDate]);
 
-  const selectedDateWaterMl = waterEntries[selectedDate] ?? (isSameDay(selectedDate, new Date()) ? 1250 : 0);
-
-  const weeklyHistory = useMemo(() => {
-    const days: { date: string; dayLabel: string; calories: number; target: number }[] = [];
-    const hebrewDays = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
-
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const dateStr = getLocalDateString(d);
-      const dayLabel = hebrewDays[d.getDay()];
-      const summary = calculateDailySummary(dateStr);
-
-      days.push({
-        date: dateStr,
-        dayLabel,
-        calories: summary.totalCalories,
-        target: summary.targetCalories,
-      });
-    }
-    return days;
-  }, [foodReports, userProfile]);
+  const selectedDateWaterMl = waterEntries[selectedDate] ?? 0;
 
   const latestWeight = useMemo(() => {
     const sorted = [...weightEntries].sort(
@@ -490,7 +470,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedDateSummary,
         selectedDateReports,
         selectedDateWaterMl,
-        weeklyHistory,
         latestWeight,
         storageType,
         isCloudAuthConfigured,

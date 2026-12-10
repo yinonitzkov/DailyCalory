@@ -10,7 +10,7 @@ import {
   AppBackupData,
   ReportFilterOptions,
 } from './IDataRepository';
-import { isSameDay, getLocalDateString } from '../../utils/dateUtils';
+import { isSameDay } from '../../utils/dateUtils';
 
 export const STORAGE_KEY_PROFILE = 'calories_user_profile_v1';
 export const STORAGE_KEY_REPORTS = 'calories_food_reports_v1';
@@ -39,14 +39,6 @@ export const DEFAULT_PROFILE: UserProfile = {
 };
 
 export const INITIAL_MEMORIES_SAMPLE: UserFoodMemory[] = [
-  {
-    id: 'mem-1',
-    triggerName: 'קפה',
-    resolvedDescription: 'קפה עם 60 מ״ל חלב 3%',
-    notes: 'הגדרת קפה מותאמת אישית',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
   {
     id: 'mem-2',
     triggerName: 'ביו',
@@ -226,8 +218,7 @@ export class LocalStorageAdapter implements IDataRepository {
     const foodReports = this.getItem<FoodReport[]>(STORAGE_KEY_REPORTS, INITIAL_REPORTS_SAMPLE);
     const weightEntries = this.getItem<WeightEntry[]>(STORAGE_KEY_WEIGHTS, INITIAL_WEIGHTS_SAMPLE);
     const foodMemories = this.getItem<UserFoodMemory[]>(STORAGE_KEY_MEMORIES, INITIAL_MEMORIES_SAMPLE);
-    const todayKey = getLocalDateString(new Date());
-    const waterEntries = this.getItem<Record<string, number>>(STORAGE_KEY_WATER, { [todayKey]: 1250 });
+    const waterEntries = this.getItem<Record<string, number>>(STORAGE_KEY_WATER, {});
 
     return {
       userProfile,
@@ -375,8 +366,7 @@ export class LocalStorageAdapter implements IDataRepository {
 
   // --- Water Tracking ---
   async getWaterEntries(_userId?: string): Promise<Record<string, number>> {
-    const todayKey = getLocalDateString(new Date());
-    return this.getItem<Record<string, number>>(STORAGE_KEY_WATER, { [todayKey]: 1250 });
+    return this.getItem<Record<string, number>>(STORAGE_KEY_WATER, {});
   }
 
   async getWaterByDate(date: string, _userId?: string): Promise<number> {

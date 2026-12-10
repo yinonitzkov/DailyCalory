@@ -40,25 +40,25 @@ export const DateNavigationBar: React.FC = () => {
   return (
     <div
       id="date-navigation-bar"
-      className="flex items-center justify-between bg-slate-900/60 backdrop-blur-md border border-slate-800/80 rounded-2xl p-2 px-3 text-slate-100 shadow-sm"
+      className="flex min-h-9 items-center justify-between text-slate-800"
     >
       {/* Right button: Go to next day (RTL) */}
       <button
         id="date-nav-next-btn"
         onClick={handleNextDay}
-        className="p-2 rounded-xl text-slate-400 hover:text-emerald-400 hover:bg-slate-800/80 active:scale-95 transition-all"
+        className="grid size-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100"
         title="יום הבא"
       >
-        <ChevronRight className="w-5 h-5" />
+        <ChevronRight className="size-4" />
       </button>
 
       {/* Center: Selected date display & quick date picker */}
       <div className="flex items-center gap-2">
         <label
           htmlFor="date-picker-input"
-          className="cursor-pointer flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/50 text-sm font-semibold transition-colors"
+          className="cursor-pointer flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-semibold hover:bg-slate-100"
         >
-          <CalendarIcon className="w-4 h-4 text-emerald-400" />
+          <CalendarIcon className="w-4 h-4 text-teal-700" />
           <span>{formatDateLabel(selectedDate)}</span>
         </label>
         <input
@@ -74,7 +74,7 @@ export const DateNavigationBar: React.FC = () => {
           <button
             id="date-nav-today-btn"
             onClick={handleResetToday}
-            className="flex items-center gap-1 text-xs font-medium text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-2.5 py-1 rounded-lg hover:bg-emerald-900/60 transition-colors"
+            className="flex items-center gap-1 text-xs font-medium rounded-lg px-2 py-1 text-teal-800 hover:bg-teal-50"
           >
             <RotateCcw className="w-3 h-3" />
             <span>חזור להיום</span>
@@ -86,10 +86,10 @@ export const DateNavigationBar: React.FC = () => {
       <button
         id="date-nav-prev-btn"
         onClick={handlePrevDay}
-        className="p-2 rounded-xl text-slate-400 hover:text-emerald-400 hover:bg-slate-800/80 active:scale-95 transition-all"
+        className="grid size-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100"
         title="יום קודם"
       >
-        <ChevronLeft className="w-5 h-5" />
+        <ChevronLeft className="size-4" />
       </button>
     </div>
   );
