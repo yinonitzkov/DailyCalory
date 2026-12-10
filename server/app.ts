@@ -5,8 +5,8 @@ import {
   refineFoodReportWithGemini,
   analyzeFoodAudioWithGemini,
   analyzeFoodImageWithGemini,
-} from './geminiAi';
-import { executeNeonOperation } from './neonData';
+} from './geminiAi.js';
+import { executeNeonOperation } from './neonData.js';
 
 const app = express();
 let authVerifier: SupabaseClient | null = null;
