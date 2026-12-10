@@ -2,7 +2,7 @@
  * Core Types for Calories App (קלוריות)
  */
 
-export type NavTab = 'report' | 'today' | 'weight' | 'workouts' | 'settings';
+export type NavTab = 'dashboard' | 'today' | 'weight' | 'workouts' | 'settings';
 
 export type WorkoutFocus = 'core' | 'legs' | 'cardio' | 'full_body';
 export type ExerciseTargetType = 'reps' | 'time';

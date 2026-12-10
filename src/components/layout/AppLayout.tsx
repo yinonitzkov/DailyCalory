@@ -1,7 +1,7 @@
 import React from 'react';
 import { NavTab } from '../../types';
 import { BottomNav } from './BottomNav';
-import { Sparkles, WifiOff } from 'lucide-react';
+import { Plus, Sparkles, WifiOff } from 'lucide-react';
 import { OfflineIndicator } from '../pwa/OfflineIndicator';
 import { InstallPromptBanner } from '../pwa/InstallPromptBanner';
 
@@ -68,7 +68,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         {/* Main Content Area */}
         <main
           id="app-main-content"
-          className="flex-1 px-4 py-4 pb-28 overflow-y-auto"
+          className="flex-1 px-4 py-4 pb-[calc(9rem+env(safe-area-inset-bottom,1rem))] overflow-y-auto"
         >
           {children}
         </main>
@@ -76,11 +76,23 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         {/* PWA Home Screen Install Banner */}
         <InstallPromptBanner />
 
+        {onQuickReportClick && (
+          <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom,1rem))] z-[35] mx-auto flex max-w-md justify-end px-4">
+            <button
+              id="quick-report-button"
+              type="button"
+              aria-label="דיווח אוכל מהיר"
+              onClick={onQuickReportClick}
+              className="pointer-events-auto grid size-11 place-items-center rounded-full bg-teal-700 text-white shadow-lg shadow-teal-900/25 hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            >
+              <Plus className="size-5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {/* Fixed Bottom Navigation */}
         <BottomNav
           activeTab={activeTab}
           onTabChange={onTabChange}
-          onQuickReportClick={onQuickReportClick}
         />
       </div>
     </div>

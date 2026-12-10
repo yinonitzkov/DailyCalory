@@ -1,9 +1,12 @@
 import { lazy, Suspense, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { getLocalDateString } from './utils/dateUtils';
 import { NavTab } from './types';
 import { AppLayout } from './components/layout/AppLayout';
 import { AppProvider, useApp } from './context/AppContext';
 import { OnboardingWizard } from './components/onboarding/OnboardingWizard';
 import { TodayView } from './views/TodayView';
+import { DashboardView } from './views/DashboardView';
 import { WeightView } from './views/WeightView';
 import { SettingsView } from './views/SettingsView';
 const WorkoutsView = lazy(() => import('./views/workouts/WorkoutsView').then((module) => ({ default: module.WorkoutsView })));
@@ -11,9 +14,8 @@ import { useNotificationScheduler } from './hooks/useNotificationScheduler';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 
 function MainAppContent() {
-  const { userProfile, isOnboardingCompleted } = useApp();
+  const { isOnboardingCompleted, setSelectedDate } = useApp();
   const [activeTab, setActiveTab] = useState<NavTab>('today');
-  const [quickComposerHighlighted, setQuickComposerHighlighted] = useState(false);
 
   // Initialize background notification scheduler
   useNotificationScheduler();
@@ -24,16 +26,11 @@ function MainAppContent() {
   }
 
   const handleQuickReport = () => {
-    setActiveTab('today');
-    setQuickComposerHighlighted(true);
-    // Focus the food input element if on screen
-    setTimeout(() => {
-      const input = document.getElementById('food-input-field');
-      if (input) {
-        input.focus();
-      }
-      setQuickComposerHighlighted(false);
-    }, 600);
+    flushSync(() => {
+      setSelectedDate(getLocalDateString());
+      setActiveTab('today');
+    });
+    document.getElementById('food-input-field')?.focus();
   };
 
   return (
@@ -45,11 +42,11 @@ function MainAppContent() {
       {/* 1. Today View */}
       {activeTab === 'today' && (
         <div id="view-today">
-          <TodayView
-            isQuickComposerHighlighted={quickComposerHighlighted}
-          />
+          <TodayView />
         </div>
       )}
+
+      {activeTab === 'dashboard' && <DashboardView />}
 
       {/* 2. Weight View */}
       {activeTab === 'weight' && (

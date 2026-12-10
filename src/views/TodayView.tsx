@@ -1,14 +1,10 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { QuickComposer } from '../components/dashboard/QuickComposer';
 import { DateNavigationBar } from '../components/dashboard/DateNavigationBar';
 import { WaterTrackerCard } from '../components/dashboard/WaterTrackerCard';
-import { WeeklyAiInsightsCard } from '../components/dashboard/WeeklyAiInsightsCard';
-import { WeightSummaryBar } from '../components/dashboard/WeightSummaryBar';
 import { DailyMacroCard } from '../components/dashboard/DailyMacroCard';
-import { WeeklyTrendGraph } from '../components/dashboard/WeeklyTrendGraph';
 import { FoodTimeline } from '../components/dashboard/FoodTimeline';
-import { LogWeightSheet } from '../components/modals/LogWeightSheet';
 import { EditComponentSheet } from '../components/modals/EditComponentSheet';
 import { AddComponentSheet } from '../components/modals/AddComponentSheet';
 import { VoiceRecordingSheet } from '../components/modals/VoiceRecordingSheet';
@@ -21,37 +17,25 @@ import {
   analyzeFoodImageApi,
   refineFoodReportApi,
 } from '../services/reportApi';
+import { getLocalDateString } from '../utils/dateUtils';
 import { recalculateReportTotals } from '../utils/nutritionCalculations';
 import { FoodReport, FoodComponent } from '../types';
 import { Sparkles, AlertCircle, CheckCircle2 } from 'lucide-react';
 
-interface TodayViewProps {
-  onPhotoClick?: () => void;
-  isQuickComposerHighlighted?: boolean;
-}
-
-export const TodayView: React.FC<TodayViewProps> = ({
-  onPhotoClick,
-  isQuickComposerHighlighted = false,
-}) => {
+export function TodayView() {
   const {
-    todaySummary,
     selectedDateSummary,
     selectedDateReports,
-    weeklyHistory,
-    latestWeight,
     foodReports,
-    weightEntries,
     foodMemories,
     selectedDate,
+    setSelectedDate,
     addFoodReport,
     updateFoodReport,
     deleteFoodReport,
-    addWeightEntry,
     userProfile,
   } = useApp();
 
-  const [isWeightModalOpen, setIsWeightModalOpen] = useState(false);
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -80,7 +64,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const [addingToReportId, setAddingToReportId] = useState<string | null>(null);
 
   // Restored text for input field on Undo
-  const [restoredText, setRestoredText] = useState<string>('');
+  const [restoredText, setRestoredText] = useState<{ value: string } | null>(null);
+  const [openReportId, setOpenReportId] = useState<string | null>(null);
+  const openedReport = selectedDateReports.find((report) => report.id === openReportId);
+  const isToday = selectedDate === getLocalDateString();
 
   // Checks whether a submitted text looks like a conversational refinement for the recent report
   const isRefinementPrompt = (text: string): boolean => {
@@ -88,21 +75,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
     const lower = text.trim().toLowerCase();
     const refinementPrefixes = [
       'בעצם',
-      'בלי',
-      'ללא',
       'להוריד',
       'תוסיף',
       'ועוד',
       'גם',
       'תקן',
       'זה היה',
-      'היה',
-      'לא ',
-      'רק ',
       'במקום',
       'כמות',
     ];
-    return refinementPrefixes.some((p) => lower.startsWith(p) || lower.includes(p));
+    return refinementPrefixes.some((prefix) => lower === prefix || lower.startsWith(prefix + ' '));
   };
 
   const handleTextSubmit = async (text: string) => {
@@ -346,15 +328,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
     const targetId = reportId || undoToast?.reportId;
     if (!targetId) return;
 
-    const textToRestore =
-      recentlySavedReport?.originalText || undoToast?.originalText || '';
+    const textToRestore = foodReports.find((report) => report.id === targetId)?.originalText || '';
 
     deleteFoodReport(targetId);
-    setRecentlySavedReport(null);
-    setUndoToast(null);
+    if (recentlySavedReport?.id === targetId) setRecentlySavedReport(null);
+    if (openReportId === targetId) setOpenReportId(null);
+    if (undoToast?.reportId === targetId) setUndoToast(null);
 
     if (textToRestore) {
-      setRestoredText(textToRestore);
+      setSelectedDate(getLocalDateString());
+      setRestoredText({ value: textToRestore });
       setTimeout(() => {
         const input = document.getElementById('food-input-field');
         if (input) input.focus();
@@ -404,10 +387,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
     const remainingComponents = report.components.filter((c) => c.id !== componentId);
 
     if (remainingComponents.length === 0) {
-      deleteFoodReport(report.id);
-      if (recentlySavedReport?.id === report.id) {
-        setRecentlySavedReport(null);
-      }
+      removeReport(report.id);
       setFeedbackMessage({
         type: 'success',
         text: 'כל הרכיבים הוסרו — הדיווח נמחק מהיומן.',
@@ -452,50 +432,40 @@ export const TodayView: React.FC<TodayViewProps> = ({
     setTimeout(() => setFeedbackMessage(null), 4000);
   };
 
-  const handleSaveWeight = (weightKg: number, recordedAt?: string) => {
-    addWeightEntry(weightKg, recordedAt);
-    const diff = latestWeight.current ? Math.round((weightKg - latestWeight.current) * 10) / 10 : 0;
-    const diffText = diff !== 0 ? ` (${diff > 0 ? `+${diff}` : diff} ק״ג)` : '';
-    setFeedbackMessage({
-      type: 'success',
-      text: `שקילה נשמרה בהצלחה: ${weightKg.toFixed(1)} ק״ג${diffText}`,
-    });
-    setTimeout(() => setFeedbackMessage(null), 4000);
-  };
+  function removeReport(reportId: string) {
+    deleteFoodReport(reportId);
+    if (recentlySavedReport?.id === reportId) setRecentlySavedReport(null);
+    if (openReportId === reportId) setOpenReportId(null);
+    if (undoToast?.reportId === reportId) setUndoToast(null);
+  }
 
   return (
-    <div className="space-y-4">
-      {/* Date Navigation Bar (Day hopping) */}
+    <div className="space-y-2.5">
       <DateNavigationBar />
-
-      {/* 1. Quick Composer (First & immediate) */}
-      <QuickComposer
-        onSubmitText={handleTextSubmit}
-        onVoiceClick={() => setIsVoiceModalOpen(true)}
-        onPhotoClick={() => {
-          if (onPhotoClick) {
-            onPhotoClick();
-          } else {
-            setIsCameraModalOpen(true);
-          }
-        }}
-        isProcessing={isAnalyzing || isRefining}
-        isHighlighted={isQuickComposerHighlighted}
-        externalText={restoredText}
-        onExternalTextConsumed={() => setRestoredText('')}
-      />
+      <div hidden={!isToday}>
+        <QuickComposer
+          onSubmitText={handleTextSubmit}
+          onVoiceClick={() => setIsVoiceModalOpen(true)}
+          onPhotoClick={() => setIsCameraModalOpen(true)}
+          isProcessing={isAnalyzing || isRefining}
+          externalText={restoredText}
+        />
+      </div>
+      <DailyMacroCard summary={selectedDateSummary} />
+      <WaterTrackerCard key={selectedDate} />
 
       {/* AI Processing / Refining Status */}
       {(isAnalyzing || isRefining) && (
         <div
           id="ai-processing-status"
-          className="p-3.5 bg-emerald-950/40 border border-emerald-500/30 rounded-3xl flex items-center gap-2.5 text-xs text-emerald-300 animate-pulse shadow-sm"
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-teal-100 bg-teal-50 p-2 text-xs text-teal-800"
         >
           <Sparkles className="w-4 h-4 text-emerald-400 animate-spin shrink-0" />
           <span className="font-bold">
             {isRefining
-              ? 'ה-AI מעדכן את המנה לפי משפט התיקון שלך...'
-              : 'ה-AI מפרק את המנה, מזהה העדפות אישיות, ומעדכן את הסיכום היומי...'}
+              ? 'מעדכן את הדיווח…'
+              : 'מנתח את הדיווח…'}
           </span>
         </div>
       )}
@@ -504,6 +474,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
       {feedbackMessage && !isAnalyzing && !isRefining && (
         <div
           id="ai-feedback-banner"
+          role="status"
           className={`p-3.5 rounded-2xl text-xs flex items-center justify-between gap-2 border shadow-sm transition-all ${
             feedbackMessage.type === 'success'
               ? 'bg-emerald-950/60 text-emerald-200 border-emerald-800/60'
@@ -530,59 +501,23 @@ export const TodayView: React.FC<TodayViewProps> = ({
         </div>
       )}
 
-      {/* PR-05 & PR-07: Recently Saved Report Result Card with Conversational Refinement */}
-      {recentlySavedReport && (
+      {openedReport && (
         <ReportResultCard
-          report={recentlySavedReport}
+          report={openedReport}
           onUndo={handleUndo}
           onEditComponent={(comp, rep) => setEditingTarget({ component: comp, report: rep })}
           onAddComponent={(reportId) => setAddingToReportId(reportId)}
           onRefineReport={handleRefineReport}
           isRefining={isRefining}
-          onDismiss={() => setRecentlySavedReport(null)}
+          onDismiss={() => setOpenReportId(null)}
         />
       )}
 
-      {/* Water Tracker Card */}
-      <WaterTrackerCard />
-
-      {/* 2. Weight Summary Bar (Compact with sparkline & target) */}
-      <WeightSummaryBar
-        currentWeight={latestWeight.current}
-        diff={latestWeight.diff}
-        recordedAt={latestWeight.date}
-        targetWeightKg={userProfile?.targetWeightKg}
-        recentWeights={weightEntries}
-        onLogWeightClick={() => setIsWeightModalOpen(true)}
-      />
-
-      {/* 3. Daily Macro & Calorie Card (For selected date) */}
-      <DailyMacroCard summary={selectedDateSummary || todaySummary} />
-
-      {/* 4. Weekly AI Insights & Recommendations Card */}
-      <WeeklyAiInsightsCard />
-
-      {/* 5. 7-Day Trend Graph */}
-      <WeeklyTrendGraph
-        history={weeklyHistory}
-        targetCalories={todaySummary.targetCalories}
-      />
-
-      {/* 6. Selected Date's Food Reports Timeline */}
       <FoodTimeline
         reports={selectedDateReports}
-        onDeleteReport={deleteFoodReport}
-        onOpenReportDetails={(report) => setRecentlySavedReport(report)}
-        onEditComponent={(comp, rep) => setEditingTarget({ component: comp, report: rep })}
-      />
-
-      {/* Log Weight Modal Sheet with Plausibility Protection */}
-      <LogWeightSheet
-        isOpen={isWeightModalOpen}
-        onClose={() => setIsWeightModalOpen(false)}
-        onSaveWeight={handleSaveWeight}
-        initialWeight={latestWeight.current}
-        previousWeight={latestWeight.current}
+        onDeleteReport={removeReport}
+        onOpenReportDetails={(report) => setOpenReportId(report.id)}
+        onEditComponent={(component, report) => setEditingTarget({ component, report })}
       />
 
       {/* PR-08: Voice Recording Modal Sheet */}
@@ -632,5 +567,4 @@ export const TodayView: React.FC<TodayViewProps> = ({
       )}
     </div>
   );
-};
-
+}
