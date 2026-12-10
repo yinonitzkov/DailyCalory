@@ -1,91 +1,80 @@
-const CACHE_NAME = 'calories-pwa-v1';
-const STATIC_ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  '/icon.svg',
-];
+const CACHE_NAME = 'calories-pwa-v2';
+const APP_SHELL = '/index.html';
+const STATIC_ASSETS = [APP_SHELL, '/manifest.json', '/icon.svg'];
 
-// 1. Install event: Pre-cache app shell
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
-    }).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(STATIC_ASSETS))
+      .then(() => self.skipWaiting())
   );
 });
 
-// 2. Activate event: Clean old cache versions
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-        })
-      );
-    }).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) => Promise.all(keys
+        .filter((key) => key.startsWith('calories-pwa-') && key !== CACHE_NAME)
+        .map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
   );
 });
 
-// 3. Fetch event: Stale-while-revalidate for assets, Network-first for API
+async function loadPage(request, pathname) {
+  const cache = await caches.open(CACHE_NAME);
+  try {
+    const response = await fetch(request, { cache: 'no-cache' });
+    if (response.ok && !response.redirected &&
+        (pathname === '/' || pathname === APP_SHELL) &&
+        response.headers.get('content-type')?.includes('text/html')) {
+      await cache.put(APP_SHELL, response.clone()).catch(() => {});
+    }
+    return response;
+  } catch {
+    return (await cache.match(APP_SHELL)) || Response.error();
+  }
+}
+
+async function loadAsset(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+
+  const response = await fetch(request);
+  if (response.ok && !response.redirected) {
+    await cache.put(request, response.clone()).catch(() => {});
+  }
+  return response;
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  // Ignore non-GET requests and browser extensions
-  if (request.method !== 'GET' || !url.protocol.startsWith('http')) {
-    return;
-  }
-
-  // API calls: Network-first
   if (url.pathname.startsWith('/api/')) {
-    event.respondWith(
-      fetch(request).catch(() => {
-        return new Response(
-          JSON.stringify({
-            error: 'offline',
-            message: 'אתה במצב לא מקוון. הפעולה תסונכרן עם חידוש החיבור.',
-          }),
-          {
-            headers: { 'Content-Type': 'application/json' },
-            status: 503,
-          }
-        );
-      })
-    );
+    event.respondWith(fetch(request).catch(() => Response.json({
+      error: 'offline',
+      message: 'אין כרגע חיבור לאינטרנט. אפשר לנסות שוב כשהחיבור יחזור.',
+    }, { status: 503 })));
     return;
   }
 
-  // Static Assets & App Shell: Stale-while-revalidate with offline fallback
-  event.respondWith(
-    caches.match(request).then((cachedResponse) => {
-      const fetchPromise = fetch(request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-            const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseToCache);
-            });
-          }
-          return networkResponse;
-        })
-        .catch(() => {
-          // If navigation fails (e.g. offline reload), return index.html
-          if (request.mode === 'navigate') {
-            return caches.match('/index.html');
-          }
-          return cachedResponse;
-        });
+  if (request.mode === 'navigate') {
+    event.respondWith(loadPage(request, url.pathname));
+    return;
+  }
 
-      return cachedResponse || fetchPromise;
-    })
-  );
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(loadAsset(request));
+  } else if (STATIC_ASSETS.includes(url.pathname)) {
+    event.respondWith(fetch(request).catch(async () => {
+      return (await caches.match(request, { cacheName: CACHE_NAME })) || Response.error();
+    }));
+  }
 });
 
-// 4. Push Event: Handle incoming Web Push
+// Push Event: Handle incoming Web Push
 self.addEventListener('push', (event) => {
   let data = {
     title: 'קלוריות — תזכורת יומית 🥗',
@@ -120,7 +109,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(data.title, options));
 });
 
-// 5. Notification Click Event: Focus or Open Window
+// Notification Click Event: Focus or Open Window
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
