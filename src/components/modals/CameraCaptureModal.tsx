@@ -1,10 +1,13 @@
+import { MAX_REPORT_MEDIA_BYTES } from '../../utils/reportMedia';
 import React, { useState, useEffect, useRef } from 'react';
 import { Camera, Image as ImageIcon, RotateCcw, Send, X, AlertCircle, Sparkles, SwitchCamera, ShieldCheck } from 'lucide-react';
 
 interface CameraCaptureModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmitImage: (imageBase64: string, mimeType: string) => void;
+  onSubmitImage: (imageBase64: string, mimeType: string) => Promise<boolean>;
+  isUpdate?: boolean;
+  analysisError?: string;
   isProcessing?: boolean;
 }
 
@@ -13,8 +16,11 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   onClose,
   onSubmitImage,
   isProcessing = false,
+  isUpdate = false,
+  analysisError,
 }) => {
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [capturedMime, setCapturedMime] = useState<string>('image/jpeg');
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
@@ -23,6 +29,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraRequest = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Monitor offline state
@@ -53,6 +60,10 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     };
   }, [isOpen, facingMode]);
 
+  useEffect(() => {
+    if (cameraActive && videoRef.current) videoRef.current.srcObject = streamRef.current;
+  }, [cameraActive]);
+
   const resetState = () => {
     setCapturedImage(null);
     setCapturedMime('image/jpeg');
@@ -61,6 +72,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
   const startCamera = async () => {
     stopCamera();
+    const requestId = cameraRequest.current;
     setErrorMessage(null);
 
     if (isOffline) {
@@ -82,13 +94,14 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         audio: false,
       });
 
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play().catch(() => {});
+      if (requestId !== cameraRequest.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
       }
+      streamRef.current = stream;
       setCameraActive(true);
     } catch (err: any) {
+      if (requestId !== cameraRequest.current) return;
       console.warn('Camera stream error, falling back to file picker:', err);
       setCameraActive(false);
       setErrorMessage('לא ניתן לגשת למצלמה. ניתן להעלות תמונה מהגלריה.');
@@ -96,11 +109,13 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   };
 
   const stopCamera = () => {
+    cameraRequest.current++;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
     setCameraActive(false);
+    setCameraReady(false);
   };
 
   const toggleCameraFacing = () => {
@@ -109,12 +124,13 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
   // Capture snapshot from video stream
   const takeSnapshot = () => {
-    if (!videoRef.current || !cameraActive) return;
+    if (!videoRef.current || !cameraReady) return;
 
     const video = videoRef.current;
     const canvas = document.createElement('canvas');
-    const width = video.videoWidth || 640;
-    const height = video.videoHeight || 480;
+    const width = video.videoWidth;
+    const height = video.videoHeight;
+    if (!width || !height) return;
 
     // Max dimension 1200px for optimal speed and clarity
     const maxDim = 1200;
@@ -145,37 +161,57 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   };
 
   // Handle file selection from gallery
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
     if (!file) return;
-
+    event.target.value = '';
     if (!file.type.startsWith('image/')) {
-      setErrorMessage('אנא בחר קובץ תמונה תקין (JPG, PNG, WEBP).');
+      setErrorMessage('בחר קובץ תמונה תקין.');
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      setErrorMessage('גודל התמונה עולה על 10MB. אנא בחר תמונה קטנה יותר.');
-      return;
-    }
+    const requestId = cameraRequest.current;
+    try {
+      let image: Blob = file;
+      if (file.size > MAX_REPORT_MEDIA_BYTES) {
+        const bitmap = await createImageBitmap(file);
+        try {
+          const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+          const context = canvas.getContext('2d');
+          if (!context) throw new Error('Could not prepare image');
+          context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          image = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
+            (blob) => blob ? resolve(blob) : reject(new Error('Could not resize image')), 'image/jpeg', 0.82,
+          ));
+        } finally {
+          bitmap.close();
+        }
+      }
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (result) {
-        setCapturedImage(result);
-        setCapturedMime(file.type || 'image/jpeg');
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (requestId !== cameraRequest.current || typeof reader.result !== 'string') return;
+        setCapturedImage(reader.result);
+        setCapturedMime(image.type);
         setErrorMessage(null);
         stopCamera();
-      }
-    };
-    reader.readAsDataURL(file);
+      };
+      reader.onerror = () => {
+        if (requestId === cameraRequest.current) setErrorMessage('לא הצלחנו לפתוח את התמונה. אפשר לבחור תמונה אחרת.');
+      };
+      reader.readAsDataURL(image);
+    } catch {
+      if (requestId === cameraRequest.current) setErrorMessage('לא הצלחנו להכין את התמונה. נסה תמונה אחרת או צלם ישירות.');
+    }
   };
 
-  const handleSend = () => {
+  const handleSend = async () => {
     if (!capturedImage || isProcessing) return;
-    onSubmitImage(capturedImage, capturedMime);
-    onClose();
+    setErrorMessage(null);
+    if (await onSubmitImage(capturedImage, capturedMime)) onClose();
   };
 
   if (!isOpen) return null;
@@ -203,10 +239,10 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
             </div>
             <div className="text-right">
               <h2 id="camera-modal-title" className="text-sm font-bold text-slate-900">
-                צילום ארוחה חכם (Vision AI)
+                {isUpdate ? 'עדכון דיווח מצילום' : 'צילום ארוחה'}
               </h2>
               <p className="text-[11px] text-slate-500">
-                צלם את הצלחת וה-AI יזהה את המרכיבים והערכים
+                {isUpdate ? 'צלם את המנה או את הפריט שתרצה להוסיף.' : 'צלם את הצלחת כדי לזהות את מרכיבי הארוחה.'}
               </p>
             </div>
           </div>
@@ -232,11 +268,11 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         )}
 
         {/* Error message */}
-        {errorMessage && !isOffline && (
+        {(errorMessage || analysisError) && !isOffline && (
           <div className="mx-4 mt-3 p-3 bg-rose-50 border border-rose-200 rounded-2xl flex items-start gap-2 text-xs text-rose-800 text-right">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
-              <p className="font-semibold">{errorMessage}</p>
+              <p className="font-semibold">{errorMessage || analysisError}</p>
               <p className="text-[11px] text-rose-700">ניתן להעלות תמונה מהגלריה או לכתוב בטקסט.</p>
             </div>
           </div>
@@ -256,6 +292,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
             <>
               <video
                 ref={videoRef}
+                onLoadedData={() => setCameraReady(true)}
                 autoPlay
                 playsInline
                 muted
@@ -353,7 +390,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                 className="flex-1 py-2.5 px-4 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-colors active:scale-95"
               >
                 <Send className="w-4 h-4 rotate-180" />
-                <span>פענח ושמור ביומן</span>
+                <span>{isUpdate ? 'עדכן דיווח' : 'פענח ושמור ביומן'}</span>
               </button>
             </>
           ) : (
@@ -375,7 +412,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                 type="button"
                 id="btn-photo-shutter"
                 onClick={takeSnapshot}
-                disabled={!cameraActive || isProcessing || isOffline}
+                disabled={!cameraReady || isProcessing || isOffline}
                 className="w-14 h-14 rounded-full bg-teal-600 hover:bg-teal-700 active:scale-95 disabled:opacity-40 text-white flex items-center justify-center shadow-lg ring-4 ring-teal-200 transition-all mx-auto"
                 aria-label="צלם תמונה"
               >
