@@ -1,3 +1,4 @@
+import type { ReportMedia } from '../src/utils/reportMedia.js';
 import { GoogleGenAI, Type, Schema } from '@google/genai';
 import { FoodReport, FoodComponent } from '../src/types';
 
@@ -622,13 +623,14 @@ ${memoryInstructions}
 export async function refineFoodReportWithGemini(
   refinementText: string,
   currentReport: FoodReport,
-  foodMemories?: FoodMemoryItem[]
-): Promise<RefinementResponse> {
+  foodMemories?: FoodMemoryItem[],
+  media?: ReportMedia,
+): Promise<RefinementResponse | null> {
   const trimmed = refinementText.trim();
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return fallbackRefinementParser(trimmed, currentReport, foodMemories);
+    return media ? null : fallbackRefinementParser(trimmed, currentReport, foodMemories);
   }
 
   try {
@@ -645,6 +647,11 @@ ${foodMemories.map((m) => `- "${m.triggerName}": "${m.resolvedDescription}"`).jo
 `;
     }
 
+    const instruction = media?.kind === 'audio'
+      ? 'הקשב להקלטה ויישם רק את התיקון או התוספת שהמשתמש אמר. שמור על הרכיבים שלא התבקשו להשתנות.'
+      : media?.kind === 'image'
+        ? 'השווה את התמונה לדיווח הקיים. עדכן כמויות שניתן להעריך מן התמונה והוסף רק פריטים שנראים בבירור ולא נרשמו. אל תכפיל רכיב שכבר מופיע ואל תסיר רכיבים רק מפני שאינם בתמונה.'
+        : `הוראת התיקון: "${trimmed}"`;
     const prompt = `אתה מנוע תזונתי מתקדם (Conversational Nutrition AI).
 המשתמש דיווח קודם לכן על המנה הבאה:
 תיאור מקורי: "${currentReport.originalText}"
@@ -654,7 +661,8 @@ ${existingComponentsSummary}
 ${memoryInstructions}
 
 כעת המשתמש מבקש לבצע תיקון/עדכון במנה:
-הוראת התיקון: "${trimmed}"
+${instruction}
+${media ? 'אם המדיה אינה ברורה, אינה קשורה למנה או אינה מצדיקה שינוי, החזר canApply=false. אחרת החזר canApply=true.' : ''}
 
 הנחיות לביצוע:
 1. הבן את כוונת התיקון:
@@ -667,18 +675,27 @@ ${memoryInstructions}
 
     const response = await ai.models.generateContent({
       model: FAST_LOW_COST_MODEL,
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts: media
+        ? [{ text: prompt }, { inlineData: { mimeType: media.mimeType, data: media.data } }]
+        : [{ text: prompt }] }],
       config: {
         responseMimeType: 'application/json',
-        responseSchema: foodRefinementSchema,
+        responseSchema: media ? {
+          ...foodRefinementSchema,
+          properties: { ...foodRefinementSchema.properties, canApply: { type: Type.BOOLEAN } },
+          required: [...(foodRefinementSchema.required ?? []), 'canApply'],
+        } : foodRefinementSchema,
         temperature: 0.1,
       },
     });
 
     const parsedJson = cleanAndParseJson(response.text);
 
+    if (media && (parsedJson?.canApply !== true || !Array.isArray(parsedJson.components) ||
+      (media.kind === 'image' && parsedJson.components.length === 0))) return null;
+
     if (!parsedJson) {
-      return fallbackRefinementParser(trimmed, currentReport, foodMemories);
+      return media ? null : fallbackRefinementParser(trimmed, currentReport, foodMemories);
     }
 
     const components: ParsedComponent[] = (parsedJson.components || []).map((c: any) => ({
@@ -712,8 +729,8 @@ ${memoryInstructions}
       components,
     };
   } catch (error) {
-    console.error('Gemini refinement failed, falling back to heuristic:', error);
-    return fallbackRefinementParser(trimmed, currentReport, foodMemories);
+    console.error('Gemini refinement failed:', error);
+    return media ? null : fallbackRefinementParser(trimmed, currentReport, foodMemories);
   }
 }
 

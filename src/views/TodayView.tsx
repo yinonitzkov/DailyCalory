@@ -1,3 +1,4 @@
+import type { ReportMedia } from '../utils/reportMedia';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { QuickComposer } from '../components/dashboard/QuickComposer';
@@ -36,8 +37,7 @@ export function TodayView() {
     userProfile,
   } = useApp();
 
-  const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
-  const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
+  const [mediaDialog, setMediaDialog] = useState<{ kind: ReportMedia['kind']; reportId?: string } | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isRefining, setIsRefining] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<{
@@ -52,7 +52,7 @@ export function TodayView() {
     reportId: string;
     message: string;
     calories: number;
-    originalText: string;
+    previousReport?: FoodReport;
   } | null>(null);
 
   // PR-06: Active component for editing / adding
@@ -132,7 +132,6 @@ export function TodayView() {
           reportId: savedReport.id,
           message: 'הדיווח נשמר אוטומטית',
           calories: savedReport.calories,
-          originalText: savedReport.originalText,
         });
       }
     } catch {
@@ -145,184 +144,96 @@ export function TodayView() {
     }
   };
 
-  // PR-08: Handle Direct Audio Voice Log
-  const handleAudioSubmit = async (audioBase64: string, mimeType: string) => {
-    if (!audioBase64 || isAnalyzing) return;
+  function openMedia(kind: ReportMedia['kind'], reportId?: string) {
+    setFeedbackMessage(null);
+    setMediaDialog({ kind, reportId });
+  }
+
+  const handleMediaSubmit = async (data: string, mimeType: string): Promise<boolean> => {
+    if (!mediaDialog || !data || isAnalyzing || isRefining) return false;
+    const media: ReportMedia = { kind: mediaDialog.kind, data, mimeType };
+
+    if (mediaDialog.reportId) {
+      const report = foodReports.find((item) => item.id === mediaDialog.reportId);
+      if (report) return handleRefineReport(media, report);
+      setFeedbackMessage({ type: 'error', text: 'הדיווח המיועד לעדכון כבר אינו זמין.' });
+      return false;
+    }
 
     setIsAnalyzing(true);
     setFeedbackMessage(null);
-
     try {
-      const result = await analyzeFoodAudioApi(
-        audioBase64,
-        mimeType,
-        userProfile?.userId,
-        foodMemories
-      );
-
-      if (result.status === 'error') {
-        setFeedbackMessage({
-          type: 'error',
-          text: result.error || 'שגיאה בפענוח ההקלטה הקולית. נסה שוב.',
-        });
-        return;
+      const analyze = media.kind === 'audio' ? analyzeFoodAudioApi : analyzeFoodImageApi;
+      const result = await analyze(data, mimeType, userProfile?.userId, foodMemories);
+      if (result.status === 'error' || result.status === 'needs_clarification') {
+        setFeedbackMessage(result.status === 'error'
+          ? { type: 'error', text: result.error }
+          : { type: 'clarification', text: result.question });
+        return false;
       }
 
-      if (result.status === 'needs_clarification') {
-        setFeedbackMessage({
-          type: 'clarification',
-          text: result.question,
-        });
-        return;
-      }
-
-      if (result.status === 'success') {
-        const savedReport = result.data;
-
-        addFoodReport(savedReport);
-        setRecentlySavedReport(savedReport);
-
-        setUndoToast({
-          isOpen: true,
-          reportId: savedReport.id,
-          message: 'ההקלטה פוענחה ונשמרה',
-          calories: savedReport.calories,
-          originalText: savedReport.originalText,
-        });
-
-        setFeedbackMessage({
-          type: 'success',
-          text: `פוענח: "${savedReport.originalText}" (${savedReport.calories} קק״ל)`,
-        });
-
-        setTimeout(() => setFeedbackMessage(null), 5000);
-      }
-    } catch {
-      setFeedbackMessage({
-        type: 'error',
-        text: 'שגיאה בתקשורת עם שרת ה-AI בפענוח הקלטה.',
+      const savedReport = result.data;
+      addFoodReport(savedReport);
+      setRecentlySavedReport(savedReport);
+      setUndoToast({
+        isOpen: true,
+        reportId: savedReport.id,
+        message: 'הדיווח פוענח ונשמר',
+        calories: savedReport.calories,
       });
+      return true;
+    } catch {
+      setFeedbackMessage({ type: 'error', text: 'לא הצלחנו לפענח את הדיווח. אפשר לנסות שוב.' });
+      return false;
     } finally {
       setIsAnalyzing(false);
     }
   };
 
-  // PR-09: Handle Direct Camera / Photo Meal Log (Zero-Storage Vision AI)
-  const handleImageSubmit = async (imageBase64: string, mimeType: string) => {
-    if (!imageBase64 || isAnalyzing) return;
-
-    setIsAnalyzing(true);
-    setFeedbackMessage(null);
-
-    try {
-      const result = await analyzeFoodImageApi(
-        imageBase64,
-        mimeType,
-        userProfile?.userId,
-        foodMemories
-      );
-
-      if (result.status === 'error') {
-        setFeedbackMessage({
-          type: 'error',
-          text: result.error || 'שגיאה בפענוח תמונת הארוחה. נסה שוב.',
-        });
-        return;
-      }
-
-      if (result.status === 'needs_clarification') {
-        setFeedbackMessage({
-          type: 'clarification',
-          text: result.question,
-        });
-        return;
-      }
-
-      if (result.status === 'success') {
-        const savedReport = result.data;
-
-        addFoodReport(savedReport);
-        setRecentlySavedReport(savedReport);
-
-        setUndoToast({
-          isOpen: true,
-          reportId: savedReport.id,
-          message: 'התמונה פוענחה ונשמרה',
-          calories: savedReport.calories,
-          originalText: savedReport.originalText,
-        });
-
-        setFeedbackMessage({
-          type: 'success',
-          text: `פוענחה תמונה: "${savedReport.originalText}" (${savedReport.calories} קק״ל)`,
-        });
-
-        setTimeout(() => setFeedbackMessage(null), 5000);
-      }
-    } catch {
-      setFeedbackMessage({
-        type: 'error',
-        text: 'שגיאה בתקשורת עם שרת ה-Vision AI.',
-      });
-    } finally {
-      setIsAnalyzing(false);
-    }
-  };
-
-  // PR-07: Conversational refinement handler
-  const handleRefineReport = async (refinementText: string, targetReport: FoodReport) => {
-    if (!refinementText.trim() || isRefining) return;
+  const handleRefineReport = async (refinement: string | ReportMedia, targetReport: FoodReport): Promise<boolean> => {
+    if ((typeof refinement === 'string' && !refinement.trim()) || isAnalyzing || isRefining) return false;
 
     setIsRefining(true);
     setFeedbackMessage(null);
 
     try {
-      const result = await refineFoodReportApi(
-        refinementText,
-        targetReport,
-        userProfile?.userId,
-        foodMemories
-      );
-
+      const result = await refineFoodReportApi(refinement, targetReport, userProfile?.userId, foodMemories);
       if (result.status === 'error') {
-        setFeedbackMessage({
-          type: 'error',
-          text: result.error || 'שגיאה בתיקון המנה. נסה שוב.',
-        });
-        return;
+        setFeedbackMessage({ type: 'error', text: result.error });
+        return false;
       }
 
-      if (result.status === 'success') {
-        const updatedReport = result.data;
-        updateFoodReport(updatedReport);
-        setRecentlySavedReport(updatedReport);
-
-        setFeedbackMessage({
-          type: 'success',
-          text: `עודכן בהצלחה: ${result.changeSummary} (${updatedReport.calories} קק״ל סך הכל)`,
-        });
-
-        // Update Undo Toast with refined state
-        setUndoToast({
-          isOpen: true,
-          reportId: updatedReport.id,
-          message: 'המנה עודכנה',
-          calories: updatedReport.calories,
-          originalText: updatedReport.originalText,
-        });
-      }
-    } catch {
-      setFeedbackMessage({
-        type: 'error',
-        text: 'שגיאה בביצוע התיקון. נסה שוב.',
+      const updatedReport = result.data;
+      updateFoodReport(updatedReport);
+      setRecentlySavedReport(updatedReport);
+      setFeedbackMessage({ type: 'success', text: result.changeSummary });
+      setUndoToast({
+        isOpen: true,
+        reportId: updatedReport.id,
+        message: 'הדיווח עודכן',
+        calories: updatedReport.calories,
+        previousReport: targetReport,
       });
+      return true;
+    } catch {
+      setFeedbackMessage({ type: 'error', text: 'שגיאה בביצוע התיקון. נסה שוב.' });
+      return false;
     } finally {
       setIsRefining(false);
-      setTimeout(() => {
-        setFeedbackMessage(null);
-      }, 5000);
     }
   };
+
+  function undoLatestChange() {
+    if (!undoToast) return;
+    if (undoToast.previousReport) {
+      updateFoodReport(undoToast.previousReport);
+      setRecentlySavedReport(undoToast.previousReport);
+      setUndoToast(null);
+      setFeedbackMessage({ type: 'success', text: 'העדכון בוטל והדיווח הקודם שוחזר.' });
+    } else {
+      handleUndo(undoToast.reportId);
+    }
+  }
 
   const handleUndo = (reportId?: string) => {
     const targetId = reportId || undoToast?.reportId;
@@ -445,8 +356,8 @@ export function TodayView() {
       <div hidden={!isToday}>
         <QuickComposer
           onSubmitText={handleTextSubmit}
-          onVoiceClick={() => setIsVoiceModalOpen(true)}
-          onPhotoClick={() => setIsCameraModalOpen(true)}
+          onVoiceClick={() => openMedia('audio')}
+          onPhotoClick={() => openMedia('image')}
           isProcessing={isAnalyzing || isRefining}
           externalText={restoredText}
         />
@@ -508,34 +419,40 @@ export function TodayView() {
           onEditComponent={(comp, rep) => setEditingTarget({ component: comp, report: rep })}
           onAddComponent={(reportId) => setAddingToReportId(reportId)}
           onRefineReport={handleRefineReport}
-          isRefining={isRefining}
+          onRefineMedia={(kind) => openMedia(kind, openedReport.id)}
+          isRefining={isRefining || isAnalyzing}
           onDismiss={() => setOpenReportId(null)}
         />
       )}
 
       <FoodTimeline
         reports={selectedDateReports}
+        disabled={isRefining}
         onDeleteReport={removeReport}
         onOpenReportDetails={(report) => setOpenReportId(report.id)}
         onEditComponent={(component, report) => setEditingTarget({ component, report })}
       />
 
-      {/* PR-08: Voice Recording Modal Sheet */}
-      <VoiceRecordingSheet
-        isOpen={isVoiceModalOpen}
-        onClose={() => setIsVoiceModalOpen(false)}
-        onSubmitAudio={handleAudioSubmit}
-        onSubmitTextFallback={handleTextSubmit}
-        isProcessing={isAnalyzing}
-      />
-
-      {/* PR-09: Camera & Photo Capture Modal */}
-      <CameraCaptureModal
-        isOpen={isCameraModalOpen}
-        onClose={() => setIsCameraModalOpen(false)}
-        onSubmitImage={handleImageSubmit}
-        isProcessing={isAnalyzing}
-      />
+      {mediaDialog?.kind === 'audio' && (
+        <VoiceRecordingSheet
+          isOpen
+          onClose={() => setMediaDialog(null)}
+          onSubmitAudio={handleMediaSubmit}
+          isProcessing={isAnalyzing || isRefining}
+          isUpdate={!!mediaDialog.reportId}
+          analysisError={feedbackMessage?.type === 'success' ? undefined : feedbackMessage?.text}
+        />
+      )}
+      {mediaDialog?.kind === 'image' && (
+        <CameraCaptureModal
+          isOpen
+          onClose={() => setMediaDialog(null)}
+          onSubmitImage={handleMediaSubmit}
+          isProcessing={isAnalyzing || isRefining}
+          isUpdate={!!mediaDialog.reportId}
+          analysisError={feedbackMessage?.type === 'success' ? undefined : feedbackMessage?.text}
+        />
+      )}
 
       {/* PR-06: Edit Component Sheet */}
       <EditComponentSheet
@@ -559,9 +476,9 @@ export function TodayView() {
         <UndoToast
           isOpen={undoToast.isOpen}
           message={undoToast.message}
-          reportCalories={undoToast.calories}
+          reportCalories={undoToast.previousReport ? undefined : undoToast.calories}
           durationMs={5000}
-          onUndo={() => handleUndo(undoToast.reportId)}
+          onUndo={undoLatestChange}
           onDismiss={() => setUndoToast(null)}
         />
       )}

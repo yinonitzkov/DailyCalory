@@ -7,6 +7,7 @@ import {
   analyzeFoodImageWithGemini,
 } from './geminiAi.js';
 import { executeNeonOperation } from './neonData.js';
+import { MAX_REPORT_MEDIA_BYTES, type ReportMedia } from '../src/utils/reportMedia.js';
 
 const app = express();
 let authVerifier: SupabaseClient | null = null;
@@ -17,6 +18,23 @@ function getAuthVerifier() {
   if (!url || !key) return null;
   if (!authVerifier) authVerifier = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   return authVerifier;
+}
+
+function parseReportMedia(kind: ReportMedia['kind'], payload: unknown, suppliedMime: unknown): ReportMedia | null {
+  if (typeof payload !== 'string' || !payload || payload.length > Math.ceil(MAX_REPORT_MEDIA_BYTES / 3) * 4 + 200) return null;
+
+  // Older clients include the full data URL with a container and optional codec metadata.
+  const header = /^data:([\w.+/-]+)(?:;[^,]*)?;base64,/i.exec(payload);
+  const data = header ? payload.slice(header[0].length) : payload;
+  const defaultMime = kind === 'audio' ? 'audio/webm' : 'image/jpeg';
+  const mimeType = (header?.[1] || (typeof suppliedMime === 'string' && suppliedMime) || defaultMime)
+    .split(';')[0].trim().toLowerCase();
+
+  if (!mimeType.startsWith(kind + '/') || !/^[a-z0-9.+/-]+$/.test(mimeType) ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length % 4 !== 0 ||
+      (data.length / 4) * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0) > MAX_REPORT_MEDIA_BYTES) return null;
+
+  return { kind, mimeType, data };
 }
 
 // Allow larger payload for audio & image base64
@@ -137,20 +155,10 @@ app.post('/api/reports/analyze-audio', async (req, res) => {
   try {
     const { audioBase64, mimeType, clientRequestId, userId, foodMemories } = req.body;
 
-    if (!audioBase64 || typeof audioBase64 !== 'string') {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing or invalid "audioBase64" in request body',
-      });
-    }
+    const media = parseReportMedia('audio', audioBase64, mimeType);
+    if (!media) return res.status(400).json({ success: false, error: 'ההקלטה לא תקינה או גדולה מדי.' });
 
-    const cleanBase64 = audioBase64.replace(/^data:audio\/[a-z0-9]+;base64,/, '');
-
-    const analysis = await analyzeFoodAudioWithGemini(
-      cleanBase64,
-      mimeType || 'audio/webm',
-      foodMemories
-    );
+    const analysis = await analyzeFoodAudioWithGemini(media.data, media.mimeType, foodMemories);
 
     if (analysis.status === 'needs_clarification') {
       return res.json({
@@ -206,20 +214,10 @@ app.post(['/api/reports/analyze-image', '/api/reports/analyze-media'], async (re
   try {
     const { imageBase64, mimeType, clientRequestId, userId, foodMemories } = req.body;
 
-    if (!imageBase64 || typeof imageBase64 !== 'string') {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing or invalid "imageBase64" in request body',
-      });
-    }
+    const media = parseReportMedia('image', imageBase64, mimeType);
+    if (!media) return res.status(400).json({ success: false, error: 'התמונה לא תקינה או גדולה מדי.' });
 
-    const cleanBase64 = imageBase64.replace(/^data:image\/[a-z0-9]+;base64,/, '');
-
-    const analysis = await analyzeFoodImageWithGemini(
-      cleanBase64,
-      mimeType || 'image/jpeg',
-      foodMemories
-    );
+    const analysis = await analyzeFoodImageWithGemini(media.data, media.mimeType, foodMemories);
 
     if (analysis.status === 'needs_clarification') {
       return res.json({
@@ -273,36 +271,32 @@ app.post(['/api/reports/analyze-image', '/api/reports/analyze-media'], async (re
 // Refine Existing Report endpoint (PR-07)
 app.post('/api/reports/refine', async (req, res) => {
   try {
-    const { refinementText, currentReport, foodMemories } = req.body;
+    const { refinementText, currentReport, foodMemories, media: submittedMedia } = req.body;
+    const trimmed = typeof refinementText === 'string' ? refinementText.trim() : '';
+    const media = submittedMedia?.kind === 'audio' || submittedMedia?.kind === 'image'
+      ? parseReportMedia(submittedMedia.kind, submittedMedia.data, submittedMedia.mimeType)
+      : null;
 
-    if (!refinementText || typeof refinementText !== 'string') {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing or invalid "refinementText" in request body',
-      });
+    if (submittedMedia != null ? !media || !!trimmed : !trimmed || trimmed.length > 1000) {
+      return res.status(400).json({ success: false, error: 'יש לשלוח תיקון בטקסט או קובץ תקין אחד.' });
     }
 
-    if (!currentReport || !currentReport.id || !Array.isArray(currentReport.components)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing or invalid "currentReport" object in request body',
-      });
+    if (!currentReport || typeof currentReport.id !== 'string' || !Array.isArray(currentReport.components)) {
+      return res.status(400).json({ success: false, error: 'הדיווח המיועד לעדכון אינו תקין.' });
     }
 
-    const trimmed = refinementText.trim();
-    if (trimmed.length > 1000) {
-      return res.status(400).json({
-        success: false,
-        error: 'Refinement text exceeds maximum permitted length of 1000 characters',
-      });
+    const refinedResult = await refineFoodReportWithGemini(trimmed, currentReport, foodMemories, media ?? undefined);
+    if (!refinedResult) {
+      const error = media?.kind === 'audio'
+        ? 'לא הצלחנו להבין איזה שינוי לבצע מההקלטה. נסה להקליט שוב או לתקן בטקסט.'
+        : 'לא הצלחנו להבין מה לעדכן מהתמונה. נסה לצלם שוב או לתקן בטקסט.';
+      return res.status(422).json({ success: false, error });
     }
-
-    const refinedResult = await refineFoodReportWithGemini(trimmed, currentReport, foodMemories);
 
     const reportId = currentReport.id;
     const updatedReport = {
       ...currentReport,
-      originalText: `${currentReport.originalText} (תיקון: ${trimmed})`,
+      originalText: media ? currentReport.originalText : `${currentReport.originalText} (תיקון: ${trimmed})`,
       confidence: refinedResult.confidence,
       calories: refinedResult.calories,
       proteinG: refinedResult.proteinG,

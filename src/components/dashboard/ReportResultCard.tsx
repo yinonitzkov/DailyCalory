@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { FoodReport, FoodComponent } from '../../types';
 import {
   CheckCircle2,
+  Camera,
+  Mic,
   RotateCcw,
   Edit3,
   X,
@@ -17,6 +19,7 @@ interface ReportResultCardProps {
   onEditComponent?: (component: FoodComponent, report: FoodReport) => void;
   onAddComponent?: (reportId: string) => void;
   onRefineReport?: (refinementText: string, report: FoodReport) => void;
+  onRefineMedia?: (kind: 'audio' | 'image') => void;
   isRefining?: boolean;
   onDismiss: () => void;
 }
@@ -27,6 +30,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
   onEditComponent,
   onAddComponent,
   onRefineReport,
+  onRefineMedia,
   isRefining = false,
   onDismiss,
 }) => {
@@ -100,6 +104,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
             <button
               type="button"
               id="btn-card-add-component"
+              disabled={isRefining}
               onClick={() => onAddComponent(report.id)}
               className="text-[11px] text-teal-700 hover:text-teal-800 font-bold flex items-center gap-1 hover:underline"
             >
@@ -113,7 +118,10 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
           {report.components.map((comp) => (
             <div
               key={comp.id}
-              onClick={() => onEditComponent?.(comp, report)}
+              aria-disabled={isRefining}
+              onClick={() => {
+                if (!isRefining) onEditComponent?.(comp, report);
+              }}
               className="p-2.5 bg-white hover:bg-slate-50/80 rounded-xl border border-slate-200/80 flex items-center justify-between gap-2 shadow-2xs cursor-pointer transition-colors group"
             >
               <div className="space-y-0.5 min-w-0">
@@ -179,7 +187,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-teal-950 flex items-center gap-1">
               <MessageSquareDiff className="w-3.5 h-3.5 text-teal-700" />
-              <span>תיקון במשפט עוקב (AI):</span>
+              <span>עדכון הדיווח</span>
             </span>
           </div>
 
@@ -203,6 +211,17 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
               <CornerDownLeft className="w-3.5 h-3.5" />
             </button>
           </form>
+
+          {onRefineMedia && (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => onRefineMedia('image')} disabled={isRefining} className="flex min-h-10 items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50">
+                <Camera className="size-4" /> עדכון מצילום
+              </button>
+              <button type="button" onClick={() => onRefineMedia('audio')} disabled={isRefining} className="flex min-h-10 items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50">
+                <Mic className="size-4" /> עדכון מהקלטה
+              </button>
+            </div>
+          )}
 
           {/* Quick Refine Suggestion Chips */}
           <div className="flex flex-wrap gap-1.5">
@@ -240,6 +259,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
           <button
             type="button"
             id={`btn-edit-report-${report.id}`}
+            disabled={isRefining}
             onClick={() => onEditComponent(report.components[0], report)}
             className="flex-1 py-2 px-3 bg-white hover:bg-slate-50 text-slate-700 active:scale-98 text-xs font-semibold rounded-xl border border-slate-200 shadow-2xs flex items-center justify-center gap-1.5 transition-all"
           >
@@ -253,6 +273,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
         <button
           type="button"
           id={`btn-undo-report-card-${report.id}`}
+          disabled={isRefining}
           onClick={() => onUndo(report.id)}
           className="py-2 px-3 bg-rose-50 hover:bg-rose-100 active:scale-98 text-rose-700 text-xs font-bold rounded-xl border border-rose-200/80 flex items-center justify-center gap-1.5 transition-all"
         >

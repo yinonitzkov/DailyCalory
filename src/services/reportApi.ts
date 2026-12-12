@@ -1,3 +1,4 @@
+import type { ReportMedia } from '../utils/reportMedia';
 import { FoodReport, UserFoodMemory } from '../types';
 
 export interface ClarificationResponse {
@@ -216,7 +217,7 @@ export async function analyzeFoodImageApi(
  * PR-07: Conversational refinement API call
  */
 export async function refineFoodReportApi(
-  refinementText: string,
+  refinement: string | ReportMedia,
   currentReport: FoodReport,
   userId?: string,
   foodMemories?: UserFoodMemory[]
@@ -228,7 +229,7 @@ export async function refineFoodReportApi(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        refinementText,
+        ...(typeof refinement === 'string' ? { refinementText: refinement } : { media: refinement }),
         currentReport,
         userId: userId || 'local-user-1',
         foodMemories: foodMemories?.map((m) => ({
