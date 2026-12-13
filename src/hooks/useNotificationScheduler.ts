@@ -1,31 +1,23 @@
 import { useEffect } from 'react';
-import {
-  checkAndTriggerScheduledNotifications,
-  STORAGE_KEY_NOTIFS,
-  defaultNotificationSettings,
-  NotificationSettings,
-} from '../utils/notificationEngine';
+import { checkAndTriggerScheduledNotifications, readNotificationSettings } from '../utils/notificationEngine';
 
-export function useNotificationScheduler() {
+export function useNotificationScheduler(enabled: boolean) {
   useEffect(() => {
+    if (!enabled) return;
+
     const runCheck = () => {
-      try {
-        const saved = localStorage.getItem(STORAGE_KEY_NOTIFS);
-        const settings: NotificationSettings = saved
-          ? JSON.parse(saved)
-          : defaultNotificationSettings;
-        checkAndTriggerScheduledNotifications(settings);
-      } catch (err) {
-        console.warn('Error in notification scheduler:', err);
-      }
+      void checkAndTriggerScheduledNotifications(readNotificationSettings())
+        .catch((error) => console.warn('Could not check reminders:', error));
     };
 
-    // Check once immediately on load
     runCheck();
-
-    // Re-check every 60 seconds
-    const interval = setInterval(runCheck, 60000);
-
-    return () => clearInterval(interval);
-  }, []);
+    const interval = window.setInterval(runCheck, 60_000);
+    window.addEventListener('focus', runCheck);
+    document.addEventListener('visibilitychange', runCheck);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', runCheck);
+      document.removeEventListener('visibilitychange', runCheck);
+    };
+  }, [enabled]);
 }

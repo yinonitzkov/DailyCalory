@@ -1,3 +1,5 @@
+import { getLocalDateString } from './dateUtils';
+
 /**
  * Notification Engine & Local Scheduling
  */
@@ -5,6 +7,9 @@
 export interface NotificationSettings {
   morningWeightEnabled: boolean;
   morningWeightTime: string; // "HH:MM"
+  breakfastEnabled: boolean;
+  breakfastTime: string;
+  foodRemindersOnSaturday: boolean;
   lunchEnabled: boolean;
   lunchTime: string; // "HH:MM"
   eveningSummaryEnabled: boolean;
@@ -17,11 +22,24 @@ const STORAGE_KEY_LAST_SENT = 'calories_last_notifications_sent_v1';
 export const defaultNotificationSettings: NotificationSettings = {
   morningWeightEnabled: true,
   morningWeightTime: '07:30',
+  breakfastEnabled: true,
+  breakfastTime: '09:30',
+  foodRemindersOnSaturday: false,
   lunchEnabled: true,
-  lunchTime: '13:30',
+  lunchTime: '14:00',
   eveningSummaryEnabled: true,
-  eveningSummaryTime: '21:00',
+  eveningSummaryTime: '20:30',
 };
+
+export function readNotificationSettings(): NotificationSettings {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_NOTIFS);
+    if (saved) return { ...defaultNotificationSettings, ...JSON.parse(saved) };
+  } catch {
+    // Use the defaults when storage is unavailable.
+  }
+  return { ...defaultNotificationSettings };
+}
 
 export function isNotificationSupported(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window;
@@ -72,8 +90,8 @@ export async function showAppNotification(
   try {
     // Try service worker notification first (better on mobile PWA)
     if ('serviceWorker' in navigator) {
-      const registration = await navigator.serviceWorker.ready;
-      if (registration && registration.showNotification) {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (registration?.active && registration.showNotification) {
         await registration.showNotification(title, notificationOptions);
         return true;
       }
@@ -90,6 +108,7 @@ export async function showAppNotification(
 
 interface LastSentTracker {
   morningDate?: string;
+  breakfastDate?: string;
   lunchDate?: string;
   eveningDate?: string;
 }
@@ -112,69 +131,66 @@ function setLastSentTracker(tracker: LastSentTracker) {
   }
 }
 
-/**
- * Checks current time against notification schedule and triggers alarms
- */
-export function checkAndTriggerScheduledNotifications(
-  settings: NotificationSettings = defaultNotificationSettings
-) {
-  if (!isNotificationSupported() || Notification.permission !== 'granted') {
-    return;
+const FOOD_REPORT_URL = '/?tab=today&action=report';
+const CHECK_WINDOW_MINUTES = 60;
+
+function isReminderDue(time: string, currentMinute: number): boolean {
+  if (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return false;
+  const [hours, minutes] = time.split(':').map(Number);
+  const start = hours * 60 + minutes;
+  return currentMinute >= start && currentMinute < start + CHECK_WINDOW_MINUTES;
+}
+
+let checkInProgress = false;
+
+export async function checkAndTriggerScheduledNotifications(settings: NotificationSettings, now = new Date()) {
+  if (getNotificationPermission() !== 'granted' || checkInProgress) return;
+  checkInProgress = true;
+
+  async function sendDueReminders() {
+    const today = getLocalDateString(now);
+    const currentMinute = now.getHours() * 60 + now.getMinutes();
+    const foodEnabled = now.getDay() !== 6 || settings.foodRemindersOnSaturday;
+    const lastSent = getLastSentTracker();
+    const reminders = [
+      {
+        key: 'morningDate', enabled: settings.morningWeightEnabled, time: settings.morningWeightTime,
+        title: 'תזכורת לשקילת בוקר', body: 'אפשר לעדכן את המשקל ביומן.',
+        tag: 'morning-weighin', url: '/?tab=weight',
+      },
+      {
+        key: 'breakfastDate', enabled: foodEnabled && settings.breakfastEnabled, time: settings.breakfastTime,
+        title: 'מה אכלת הבוקר?', body: 'אם עוד לא דיווחת, אפשר להוסיף את ארוחת הבוקר.',
+        tag: 'breakfast-report', url: FOOD_REPORT_URL,
+      },
+      {
+        key: 'lunchDate', enabled: foodEnabled && settings.lunchEnabled, time: settings.lunchTime,
+        title: 'מה אכלת לצהריים?', body: 'אם עוד לא דיווחת, אפשר להוסיף את ארוחת הצהריים.',
+        tag: 'lunch-report', url: FOOD_REPORT_URL,
+      },
+      {
+        key: 'eveningDate', enabled: foodEnabled && settings.eveningSummaryEnabled, time: settings.eveningSummaryTime,
+        title: 'עדכון יומן הערב', body: 'אפשר להשלים דיווחים ולראות כמה נשאר מהיעד היומי.',
+        tag: 'evening-review', url: FOOD_REPORT_URL,
+      },
+    ] as const;
+
+    for (const { key, enabled, time, title, body, tag, url } of reminders) {
+      if (!enabled || lastSent[key] === today || !isReminderDue(time, currentMinute)) continue;
+      if (await showAppNotification(title, { body, tag, url })) {
+        lastSent[key] = today;
+        setLastSentTracker(lastSent);
+      }
+    }
   }
 
-  const now = new Date();
-  const todayDateStr = now.toISOString().split('T')[0];
-  const currentHours = String(now.getHours()).padStart(2, '0');
-  const currentMinutes = String(now.getMinutes()).padStart(2, '0');
-  const currentTimeStr = `${currentHours}:${currentMinutes}`;
-
-  const lastSent = getLastSentTracker();
-
-  // 1. Morning Weigh-in Reminder
-  if (
-    settings.morningWeightEnabled &&
-    lastSent.morningDate !== todayDateStr &&
-    currentTimeStr >= settings.morningWeightTime &&
-    currentTimeStr <= '11:00'
-  ) {
-    showAppNotification('בוקר טוב! זה הזמן לשקילת בוקר ⚖️', {
-      body: 'שקילה בצום מיד לאחר ההשכמה מספקת את הנתון המדויק ביותר למעקב ההתקדמות.',
-      tag: 'morning-weighin',
-      url: '/?tab=weight&action=log',
-    });
-    lastSent.morningDate = todayDateStr;
-    setLastSentTracker(lastSent);
-  }
-
-  // 2. Lunch Meal Logging Reminder
-  if (
-    settings.lunchEnabled &&
-    lastSent.lunchDate !== todayDateStr &&
-    currentTimeStr >= settings.lunchTime &&
-    currentTimeStr <= '16:00'
-  ) {
-    showAppNotification('היי! מה אכלת לצהריים? 🥗', {
-      body: 'רשום בקלות את הארוחה בהקלדה, בדיבור קולי או בצילום מהיר של הצלחת.',
-      tag: 'lunch-report',
-      url: '/?tab=today&action=report',
-    });
-    lastSent.lunchDate = todayDateStr;
-    setLastSentTracker(lastSent);
-  }
-
-  // 3. Evening Review Reminder
-  if (
-    settings.eveningSummaryEnabled &&
-    lastSent.eveningDate !== todayDateStr &&
-    currentTimeStr >= settings.eveningSummaryTime &&
-    currentTimeStr <= '23:59'
-  ) {
-    showAppNotification('סיכום יומי: איך עבר היום? 📊', {
-      body: 'מבט מהיר על עמידה ביעד הקלורי ובאיזון החלבון והפחמימות שלך.',
-      tag: 'evening-review',
-      url: '/?tab=today',
-    });
-    lastSent.eveningDate = todayDateStr;
-    setLastSentTracker(lastSent);
+  try {
+    if (navigator.locks) {
+      await navigator.locks.request('calories-reminder-check', sendDueReminders);
+    } else {
+      await sendDueReminders();
+    }
+  } finally {
+    checkInProgress = false;
   }
 }
