@@ -8,14 +8,18 @@ export function DailyMacroCard({ summary }: { summary: DailySummary }) {
 
   return (
     <section id="daily-macro-summary-card" aria-label="סיכום קלוריות יומי" className="space-y-2 rounded-2xl border border-slate-200 bg-white px-3 py-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs text-slate-600">
-          <Flame className="size-4 shrink-0 text-teal-700" aria-hidden="true" />
-          <span><strong className="text-base text-slate-900">{totalCalories.toLocaleString()}</strong> מתוך {targetCalories.toLocaleString()} קק״ל</span>
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+        <div className={remaining < 0 ? 'text-amber-800' : 'text-teal-800'}>
+          <span className="block text-xs font-semibold">{remaining < 0 ? 'מעל היעד' : 'נותרו'}</span>
+          <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+            <strong className="text-4xl leading-none font-extrabold tabular-nums" id="remaining-calories">{Math.abs(remaining).toLocaleString()}</strong>
+            <span className="text-xs font-semibold">קק״ל</span>
+          </div>
         </div>
-        <span className={remaining < 0 ? 'text-xs font-semibold text-amber-800' : 'text-xs text-slate-600'}>
-          {remaining < 0 ? 'מעל היעד ב־' : 'נותרו '}{Math.abs(remaining).toLocaleString()}
-        </span>
+        <div className="flex items-center gap-1 text-xs text-slate-600">
+          <Flame className="size-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+          <span>{totalCalories.toLocaleString()} מתוך {targetCalories.toLocaleString()} קק״ל</span>
+        </div>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
         <div className={remaining < 0 ? 'h-full rounded-full bg-amber-500' : 'h-full rounded-full bg-teal-600'} style={{ width: `${percent}%` }} />

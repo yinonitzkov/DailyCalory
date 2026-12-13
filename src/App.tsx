@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { getLocalDateString } from './utils/dateUtils';
 import { NavTab } from './types';
@@ -15,10 +15,16 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 
 function MainAppContent() {
   const { isOnboardingCompleted, setSelectedDate } = useApp();
-  const [activeTab, setActiveTab] = useState<NavTab>('today');
+  const [entryParams] = useState(() => new URLSearchParams(window.location.search));
+  const [activeTab, setActiveTab] = useState<NavTab>(() => entryParams.get('tab') === 'weight' ? 'weight' : 'today');
 
-  // Initialize background notification scheduler
-  useNotificationScheduler();
+  useNotificationScheduler(isOnboardingCompleted);
+
+  useEffect(() => {
+    if (isOnboardingCompleted && entryParams.get('action') === 'report') {
+      document.getElementById('food-input-field')?.focus();
+    }
+  }, [entryParams, isOnboardingCompleted]);
 
   // If user hasn't completed onboarding, show the wizard
   if (!isOnboardingCompleted) {

@@ -3,27 +3,26 @@ import { Bell, Clock, Check, Sparkles } from 'lucide-react';
 import {
   NotificationSettings,
   STORAGE_KEY_NOTIFS,
-  defaultNotificationSettings,
+  readNotificationSettings,
   getNotificationPermission,
   requestNotificationPermission,
   showAppNotification,
 } from '../../utils/notificationEngine';
 
+const reminders = [
+  { id: 'morning', label: 'שקילת בוקר', enabled: 'morningWeightEnabled', time: 'morningWeightTime' },
+  { id: 'breakfast', label: 'דיווח ארוחת בוקר', enabled: 'breakfastEnabled', time: 'breakfastTime' },
+  { id: 'lunch', label: 'דיווח ארוחת צהריים', enabled: 'lunchEnabled', time: 'lunchTime' },
+  { id: 'evening', label: 'השלמת דיווחים בערב', enabled: 'eveningSummaryEnabled', time: 'eveningSummaryTime' },
+] as const;
+
 export const NotificationsSettingsSection: React.FC = () => {
-  const [config, setConfig] = useState<NotificationSettings>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_NOTIFS);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return defaultNotificationSettings;
-  });
+  const [config, setConfig] = useState<NotificationSettings>(readNotificationSettings);
 
   const [permissionStatus, setPermissionStatus] = useState<NotificationPermission>(
     getNotificationPermission()
   );
-  const [testSent, setTestSent] = useState(false);
+  const [testStatus, setTestStatus] = useState<string>();
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   useEffect(() => {
@@ -44,10 +43,7 @@ export const NotificationsSettingsSection: React.FC = () => {
       tag: 'test-notification',
       url: '/?tab=today',
     });
-    if (success) {
-      setTestSent(true);
-      setTimeout(() => setTestSent(false), 3000);
-    }
+    setTestStatus(success ? 'נשלחה התראת בדיקה' : 'לא הצלחנו להציג התראה בדפדפן הזה');
   };
 
   const handleUpdate = (updates: Partial<NotificationSettings>) => {
@@ -105,7 +101,7 @@ export const NotificationsSettingsSection: React.FC = () => {
             </span>
             <span className="text-[10px] text-slate-500">
               {permissionStatus === 'granted'
-                ? 'האפליקציה תשלח לך תזכורות בזמנים שהגדרת.'
+                ? 'התזכורות נבדקות כל עוד האפליקציה פתוחה והדפדפן פעיל.'
                 : 'לחץ על ״אשר התראות״ כדי לקבל תזכורות ישירות למכשיר.'}
             </span>
           </div>
@@ -126,117 +122,39 @@ export const NotificationsSettingsSection: React.FC = () => {
             className="py-1.5 px-2.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1"
           >
             <Sparkles className="w-3.5 h-3.5 text-teal-700" />
-            <span>{testSent ? 'נשלח!' : 'בדיקה'}</span>
+            <span>בדיקה</span>
           </button>
         )}
       </div>
 
-      {/* Reminder Items */}
-      <div className="space-y-2.5">
-        {/* 1. Morning Weigh-in */}
-        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <input
-              type="checkbox"
-              id="notif-morning-toggle"
-              checked={config.morningWeightEnabled}
-              onChange={(e) => handleUpdate({ morningWeightEnabled: e.target.checked })}
-              className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
-            />
-            <div>
-              <label
-                htmlFor="notif-morning-toggle"
-                className="text-xs font-bold text-slate-900 cursor-pointer block"
-              >
-                תזכורת שקילת בוקר
-              </label>
-              <span className="text-[10px] text-slate-500">
-                מעקב שקילה בצום מיד לאחר ההשכמה
-              </span>
+      {testStatus && <p role="status" className="text-xs text-slate-600">{testStatus}</p>}
+
+      <div className="space-y-2">
+        {reminders.map(({ id, label, enabled, time }) => (
+          <div key={id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-3">
+            <label htmlFor={`notif-${id}-toggle`} className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+              <input id={`notif-${id}-toggle`} type="checkbox" checked={config[enabled]} onChange={(event) => handleUpdate({ [enabled]: event.target.checked })} className="size-4 accent-teal-700" />
+              {label}
+            </label>
+            <div className="flex items-center gap-1">
+              <Clock className="size-3.5 text-slate-500" aria-hidden="true" />
+              <input
+                type="time"
+                aria-label={`שעה לתזכורת ${label}`}
+                value={config[time]}
+                disabled={!config[enabled]}
+                onChange={(event) => {
+                  if (event.target.value) handleUpdate({ [time]: event.target.value });
+                }}
+                className="min-h-8 rounded-lg border border-slate-200 bg-white px-1.5 text-xs text-slate-800 disabled:opacity-50"
+              />
             </div>
           </div>
-
-          <div className="flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
-            <input
-              type="time"
-              value={config.morningWeightTime}
-              disabled={!config.morningWeightEnabled}
-              onChange={(e) => handleUpdate({ morningWeightTime: e.target.value })}
-              className="py-1 px-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 disabled:opacity-50"
-            />
-          </div>
-        </div>
-
-        {/* 2. Lunch Meal Logging */}
-        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <input
-              type="checkbox"
-              id="notif-lunch-toggle"
-              checked={config.lunchEnabled}
-              onChange={(e) => handleUpdate({ lunchEnabled: e.target.checked })}
-              className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
-            />
-            <div>
-              <label
-                htmlFor="notif-lunch-toggle"
-                className="text-xs font-bold text-slate-900 cursor-pointer block"
-              >
-                תזכורת רישום ארוחת צהריים
-              </label>
-              <span className="text-[10px] text-slate-500">
-                רישום מהיר בהקלדה, בקול או בצילום
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
-            <input
-              type="time"
-              value={config.lunchTime}
-              disabled={!config.lunchEnabled}
-              onChange={(e) => handleUpdate({ lunchTime: e.target.value })}
-              className="py-1 px-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 disabled:opacity-50"
-            />
-          </div>
-        </div>
-
-        {/* 3. Evening Review */}
-        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <input
-              type="checkbox"
-              id="notif-evening-toggle"
-              checked={config.eveningSummaryEnabled}
-              onChange={(e) => handleUpdate({ eveningSummaryEnabled: e.target.checked })}
-              className="w-4 h-4 rounded text-teal-600 focus:ring-teal-500 border-slate-300"
-            />
-            <div>
-              <label
-                htmlFor="notif-evening-toggle"
-                className="text-xs font-bold text-slate-900 cursor-pointer block"
-              >
-                סיכום יומי לקראת שינה
-              </label>
-              <span className="text-[10px] text-slate-500">
-                מבט על עמידה ביעד הקלורי ואיזון המאקרו
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
-            <input
-              type="time"
-              value={config.eveningSummaryTime}
-              disabled={!config.eveningSummaryEnabled}
-              onChange={(e) => handleUpdate({ eveningSummaryTime: e.target.value })}
-              className="py-1 px-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 disabled:opacity-50"
-            />
-          </div>
-        </div>
+        ))}
+        <label className="flex min-h-10 items-center gap-2 px-1 text-xs text-slate-700">
+          <input type="checkbox" checked={config.foodRemindersOnSaturday} onChange={(event) => handleUpdate({ foodRemindersOnSaturday: event.target.checked })} className="size-4 accent-teal-700" />
+          תזכורות אוכל בשבת
+        </label>
       </div>
     </section>
   );
