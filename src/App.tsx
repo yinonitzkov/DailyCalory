@@ -21,8 +21,8 @@ function MainAppContent() {
   useNotificationScheduler(isOnboardingCompleted);
 
   useEffect(() => {
-    if (isOnboardingCompleted && entryParams.get('action') === 'report') {
-      document.getElementById('food-input-field')?.focus();
+    if (isOnboardingCompleted && entryParams.get('tab') !== 'weight') {
+      document.getElementById('food-input-field')?.focus({ preventScroll: true });
     }
   }, [entryParams, isOnboardingCompleted]);
 

@@ -352,7 +352,6 @@ export function TodayView() {
 
   return (
     <div className="space-y-2.5">
-      <DateNavigationBar />
       <div hidden={!isToday}>
         <QuickComposer
           onSubmitText={handleTextSubmit}
@@ -362,6 +361,7 @@ export function TodayView() {
           externalText={restoredText}
         />
       </div>
+      <DateNavigationBar />
       <DailyMacroCard summary={selectedDateSummary} />
       <WaterTrackerCard key={selectedDate} />
 
@@ -435,7 +435,6 @@ export function TodayView() {
 
       {mediaDialog?.kind === 'audio' && (
         <VoiceRecordingSheet
-          isOpen
           onClose={() => setMediaDialog(null)}
           onSubmitAudio={handleMediaSubmit}
           isProcessing={isAnalyzing || isRefining}
