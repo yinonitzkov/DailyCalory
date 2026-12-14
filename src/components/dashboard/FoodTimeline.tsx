@@ -33,9 +33,10 @@ export function FoodTimeline({ reports, disabled, onDeleteReport, onOpenReportDe
           <ul className="border-t border-slate-100">
             {report.components.map((component) => (
               <li key={component.id}>
-                <button type="button" disabled={disabled} onClick={() => onEditComponent(component, report)} aria-label={`ערוך או מחק רכיב: ${component.name}`} className="flex min-h-8 w-full items-center gap-1.5 rounded-md px-1 text-start text-[11px] text-slate-700 hover:bg-teal-50">
-                  <span className="min-w-0 grow">{component.name}</span>
-                  <span className="shrink-0 text-slate-600">{component.quantityValue} {component.quantityUnit}</span>
+                <button type="button" disabled={disabled} onClick={() => onEditComponent(component, report)} aria-label={`ערוך או מחק רכיב: ${component.name}, ${component.calories.toLocaleString()} קק״ל`} className="flex min-h-8 w-full items-center gap-1.5 rounded-md px-1 text-start text-[11px] text-slate-700 hover:bg-teal-50">
+                  <span className="min-w-0 grow truncate">{component.name}</span>
+                  <span className="shrink-0 whitespace-nowrap text-slate-600">{component.quantityValue} {component.quantityUnit}</span>
+                  <span className="shrink-0 whitespace-nowrap font-semibold text-teal-800">{component.calories.toLocaleString()} קק״ל</span>
                   <Pencil className="size-3 shrink-0 text-teal-700" aria-hidden="true" />
                 </button>
               </li>
