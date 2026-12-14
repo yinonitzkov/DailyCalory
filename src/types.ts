@@ -7,13 +7,21 @@ export type NavTab = 'dashboard' | 'today' | 'weight' | 'workouts' | 'settings';
 export type WorkoutFocus = 'core' | 'legs' | 'cardio' | 'full_body';
 export type ExerciseTargetType = 'reps' | 'time';
 
-export interface ExerciseVideo {
+export interface YoutubeExerciseVideo {
   provider: 'youtube';
   youtubeVideoId: string;
   startSeconds: number;
   endSeconds: number | null;
   source?: string;
 }
+
+/** Short looping 3D demo clip served from /public/exercise-videos. */
+export interface AnimationExerciseVideo {
+  provider: 'animation';
+  src: string;
+}
+
+export type ExerciseVideo = YoutubeExerciseVideo | AnimationExerciseVideo;
 
 export interface Exercise {
   id: string;
